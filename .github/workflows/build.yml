@@ -1,0 +1,60 @@
+name: Build Android APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.38.3'
+          cache: true
+      - name: Generate Android platform
+        run: flutter create --platforms=android .
+      - name: Apply Android settings
+        shell: bash
+        run: |
+          rm -rf test
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('android/app/src/main/AndroidManifest.xml')
+          s = p.read_text()
+          permission = '<uses-permission android:name="android.permission.INTERNET" />'
+          if permission not in s:
+              import re
+              s = re.sub(r'(<manifest\b[^>]*>)', r'\1\n    ' + permission, s, count=1)
+          p.write_text(s)
+          g = Path('android/app/build.gradle.kts')
+          if g.exists():
+              s = g.read_text().replace('minSdk = flutter.minSdkVersion', 'minSdk = 21')
+              g.write_text(s)
+          else:
+              g = Path('android/app/build.gradle')
+              s = g.read_text().replace('minSdkVersion flutter.minSdkVersion', 'minSdkVersion 21')
+              g.write_text(s)
+          PY
+      - name: Get dependencies
+        run: flutter pub get
+      - name: Build release APK
+        run: flutter build apk --release
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: voice-text-studio-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
